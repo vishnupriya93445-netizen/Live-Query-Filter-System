@@ -1,126 +1,87 @@
-let page = 1;
-let searchText = "";
-let category = "";
+const express = require("express");
+const db = require("./database");
+
+const app = express();
+
+app.use(express.json());
+
+app.use(express.static("public"));
 
 
-const searchInput = document.getElementById("search");
-const productsDiv = document.getElementById("products");
-const loading = document.getElementById("loading");
-const pageText = document.getElementById("page");
+// Search + Filter + Pagination API
+app.get("/api/products", (req, res) => {
+
+    const search = req.query.search || "";
+    const category = req.query.category || "";
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 6;
+
+    const offset = (page - 1) * limit;
 
 
-// Debounce function
-function debounce(func, delay){
-    let timer;
+    let query = `
+        SELECT * FROM products
+        WHERE name LIKE ?
+    `;
 
-    return function(){
-        clearTimeout(timer);
+    let params = [`%${search}%`];
 
-        timer = setTimeout(()=>{
-            func();
-        }, delay);
+
+    if (category) {
+        query += " AND category = ?";
+        params.push(category);
     }
-}
 
 
-// Search
-searchInput.addEventListener(
-    "input",
-    debounce(()=>{
-        searchText = searchInput.value;
-        page = 1;
-        loadProducts();
-    },500)
-);
+    query += " LIMIT ? OFFSET ?";
+
+    params.push(limit);
+    params.push(offset);
 
 
-// Category filter
+    db.all(query, params, (err, rows) => {
 
-document.querySelectorAll(".category").forEach(item=>{
+        if (err) {
+            return res.status(500).json({
+                error: err.message
+            });
+        }
 
-    item.addEventListener("change",()=>{
 
-        category = item.checked ? item.value : "";
+        let countQuery = `
+            SELECT COUNT(*) AS total 
+            FROM products
+            WHERE name LIKE ?
+        `;
 
-        page = 1;
-        loadProducts();
+        let countParams = [`%${search}%`];
+
+
+        if (category) {
+            countQuery += " AND category = ?";
+            countParams.push(category);
+        }
+
+
+        db.get(countQuery, countParams, (err, result) => {
+
+            res.json({
+                products: rows,
+                total: result.total,
+                page: page,
+                totalPages: Math.ceil(result.total / limit)
+            });
+
+        });
 
     });
 
 });
 
 
+// Render Port Setup
+const PORT = process.env.PORT || 3000;
 
-// Fetch API
-
-function loadProducts(){
-
-    loading.style.display="block";
-
-
-    fetch(
-        `/api/products?search=${searchText}&category=${category}&page=${page}&limit=6`
-    )
-    .then(res=>res.json())
-
-    .then(data=>{
-
-
-        productsDiv.innerHTML="";
-
-
-        data.products.forEach(product=>{
-
-            productsDiv.innerHTML += `
-
-            <div class="card">
-
-            <h3>${product.name}</h3>
-
-            <p>${product.category}</p>
-
-            </div>
-
-            `;
-
-        });
-
-
-        pageText.innerText =
-        `Page ${data.page} of ${data.totalPages}`;
-
-
-        loading.style.display="none";
-
-    });
-
-}
-
-
-
-// Pagination
-
-function nextPage(){
-
-    page++;
-
-    loadProducts();
-
-}
-
-
-function previousPage(){
-
-    if(page>1){
-
-        page--;
-
-        loadProducts();
-
-    }
-
-}
-
-
-
-loadProducts();
+app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+});
